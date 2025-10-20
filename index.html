@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>JARVIS — Camera</title>
+<style>
+  :root{
+    --cyan: #00f7ef;
+    --bg-dark: #001010;
+  }
+  html,body{height:100%;margin:0;font-family:Segoe UI, Roboto, sans-serif;background: radial-gradient(circle at center, #000 60%, #020a0a); color:var(--cyan); overflow:hidden;}
+  .grid{
+    background-image: linear-gradient(#00ffff20 1px, transparent 1px), linear-gradient(90deg,#00ffff20 1px, transparent 1px);
+    background-size: 40px 40px;
+    position:fixed; inset:0; z-index:0;
+  }
+
+  .container{position:relative; z-index:1; width:100%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; padding-top:30px; box-sizing:border-box;}
+
+  /* floating circle */
+  @keyframes floaty {
+    0% { transform: translateY(0) rotate(0deg); }
+    25% { transform: translateY(-12px) rotate(1.2deg); }
+    50% { transform: translateY(0) rotate(0deg); }
+    75% { transform: translateY(12px) rotate(-1.2deg); }
+    100% { transform: translateY(0) rotate(0deg); }
+  }
+  #circle{
+    width:220px; height:220px; border-radius:50%; border:3px solid var(--cyan);
+    box-shadow: 0 0 40px var(--cyan), inset 0 0 30px var(--cyan);
+    display:flex; align-items:center; justify-content:center; font-size:26px; font-weight:700; color:var(--cyan);
+    margin: 8px auto; animation:floaty 4.5s ease-in-out infinite; transition:transform .2s;
+  }
+  #circle:hover{ transform:scale(1.04); box-shadow: 0 0 60px var(--cyan), inset 0 0 40px var(--cyan); }
+
+  /* controls */
+  .controls{margin-top:14px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; justify-content:center;}
+  .btn{
+    background:var(--cyan); color:#001; border:none; padding:10px 18px; border-radius:28px; cursor:pointer; font-weight:600;
+    box-shadow:0 0 18px rgba(0,255,240,0.12); outline:none;
+  }
+  .small-btn{ padding:8px 12px; border-radius:18px;}
+  .status{margin-top:12px; color:#8ff; text-shadow:0 0 6px var(--cyan);}
+
+  /* camera panel overlay */
+  .cam-panel{
+    position:fixed; right:18px; top:18px; width:360px; max-width:92vw; height:520px; max-height:78vh;
+    background:linear-gradient(180deg, rgba(0,0,0,0.7), rgba(0,0,0,0.5)); border-radius:12px; padding:12px; box-sizing:border-box;
+    border:1px solid rgba(0,255,240,0.08); box-shadow:0 10px 40px rgba(0,0,0,0.6);
+    display:flex; flex-direction:column; gap:8px; z-index:3;
+  }
+  .cam-top{display:flex; justify-content:space-between; align-items:center; gap:8px;}
+  .cam-top h4{margin:0; font-size:14px; color:var(--cyan);}
+  video{ width:100%; height:320px; background:#000; border-radius:8px; object-fit:cover; border:1px solid rgba(0,255,240,0.06); }
+  .cam-actions{ display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+  .gallery{ overflow:auto; display:flex; gap:8px; flex-wrap:wrap; padding:6px; border-radius:8px; background:rgba(0,0,0,0.2); height:82px; }
+  .thumb{ width:80px; height:60px; object-fit:cover; border-radius:6px; border:1px solid rgba(0,255,240,0.06); }
+
+  .note{ font-size:12px; color:#9ff; opacity:.9; text-align:center; padding:6px 10px; background:rgba(0,0,0,0.15); border-radius:8px;}
+
+  /* small responsive adjustments */
+  @media (max-width:480px){
+    #circle{ width:180px; height:180px; font-size:20px;}
+    .cam-panel{ right:8px; left:8px; top:12px; width:auto; height:60vh; }
+    video{ height:42vh; }
+  }
+</style>
+</head>
+<body>
+  <div class="grid"></div>
+
+  <div class="container">
+    <div style="width:92%; max-width:640px;">
+      <div class="note" id="hint">Try saying: - Open Camera / Click photo / Record video / Stop recording / Show gallery / Clear gallery / Enable motion detection / Disable motion detection
+      (Use Chrome on Android/desktop; page must be HTTPS or localhost)</div>
+    </div>
+
+    <div id="circle">JARVIS</div>
+
+    <div class="controls">
+      <button class="btn" id="activateVoice">🎤 Activate Voice</button>
+      <button class="btn small-btn" id="openCamBtn">📷 Open Camera</button>
+      <button class="btn small-btn" id="photoBtn">📸 Click Photo</button>
+      <button class="btn small-btn" id="startRecBtn">⏺ Start Rec</button>
+      <button class="btn small-btn" id="stopRecBtn" disabled>⏹ Stop Rec</button>
+      <button class="btn small-btn" id="showGalleryBtn">🖼️ Show Gallery</button>
+      <button class="btn small-btn" id="clearGalleryBtn">♻️ Clear Gallery</button>
+      <button class="btn small-btn" id="enableMotionBtn">⚡ Enable Motion</button>
+      <button class="btn small-btn" id="disableMotionBtn" disabled>⛔ Disable Motion</button>
+    </div>
+
+    <div class="status" id="status">Status: Idle — ready</div>
+  </div>
+
+  <!-- Camera Panel -->
+  <div class="cam-panel" id="camPanel" style="display:none;">
+    <div class="cam-top">
+      <h4>Camera</h4>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button class="btn small-btn" id="closeCam">Close</button>
+      </div>
+    </div>
+
+    <video id="video" autoplay playsinline muted></video>
+
+    <div class="cam-actions">
+      <button class="btn small-btn" id="takePhoto">📸 Photo</button>
+      <button class="btn small-btn" id="recStart">⏺ Record</button>
+      <button class="btn small-btn" id="recStop" disabled>⏹ Stop</button>
+      <button class="btn small-btn" id="toggleMotion">⚡ Motion Off</button>
+    </div>
+
+    <div class="gallery" id="gallery"></div>
+    <div class="note" id="camNote">Camera not opened.</div>
+  </div>
+
+<script>
+/* Camera + Gallery + Recording + Motion Detection
+   Works in secure contexts (HTTPS or localhost).
+*/
+
+// DOM
+const statusEl = document.getElementById('status');
+const camPanel = document.getElementById('camPanel');
+const openCamBtn = document.getElementById('openCamBtn');
+const closeCam = document.getElementById('closeCam');
+const video = document.getElementById('video');
+const takePhotoBtn = document.getElementById('takePhoto');
+const recStartBtn = document.getElementById('recStart');
+const recStopBtn = document.getElementById('recStop');
+const galleryEl = document.getElementById('gallery');
+const camNote = document.getElementById('camNote');
+const toggleMotionBtn = document.getElementById('toggleMotion');
+
+let stream = null;
+let mediaRecorder = null;
+let recordedChunks = [];
+let gallery = []; // dataURLs / object URLs
+let motionEnabled = false;
+let motionInterval = null;
+let lastFrameData = null;
+
+// utility: update status
+function setStatus(txt){
+  statusEl.textContent = 'Status: ' + txt;
+}
+
+// Open camera
+async function openCamera(){
+  if (stream) return showCameraPanel();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: true });
+    video.srcObject = stream;
+    showCameraPanel();
+    camNote.textContent = 'Camera open. You can take photos or record video.';
+    setStatus('Camera opened — ready');
+  } catch (err) {
+    console.error(err);
+    camNote.textContent = 'Camera access denied or unavailable. Ensure page is served over HTTPS and permission granted.';
+    setStatus('Camera error');
+  }
+}
+function showCameraPanel(){ camPanel.style.display = 'flex'; }
+function hideCameraPanel(){ camPanel.style.display = 'none'; }
+
+// Close camera (stop tracks)
+function closeCamera(){
+  if (stream){
+    stream.getTracks().forEach(t=>t.stop());
+    stream = null;
+    video.srcObject = null;
+  }
+  camNote.textContent = 'Camera closed.';
+  setStatus('Idle — ready');
+  hideCameraPanel();
+  disableMotionDetection();
+}
+
+// Take photo (capture current frame)
+function takePhoto(){
+  if (!stream) { setStatus('Camera not open'); return; }
+  const w = video.videoWidth || 640, h = video.videoHeight || 480;
+  const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d'); ctx.drawImage(video, 0, 0, w, h);
+  const dataURL = canvas.toDataURL('image/jpeg', 0.92);
+  addToGallery(dataURL, 'photo');
+  setStatus('Photo captured');
+}
+
+// Gallery management
+function addToGallery(data, type='photo'){
+  gallery.unshift({ src: data, type, ts: Date.now() });
+  renderGallery();
+}
+function renderGallery(){
+  galleryEl.innerHTML = '';
+  gallery.forEach((item, idx)=>{
+    const img = document.createElement('img');
+    img.src = item.src;
+    img.className = 'thumb';
+    img.title = new Date(item.ts).toLocaleString();
+    img.onclick = ()=>{ window.open(item.src, '_blank'); };
+    galleryEl.appendChild(img);
+  });
+}
+function clearGallery(){
+  gallery = [];
+  renderGallery();
+  setStatus('Gallery cleared');
+}
+
+// Recording using MediaRecorder
+function startRecording(){
+  if (!stream) { setStatus('Camera not open'); return; }
+  recordedChunks = [];
+  try {
+    mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8,opus' });
+  } catch(e){
+    try { mediaRecorder = new MediaRecorder(stream); } catch(ee){ alert('Recording not supported: ' + ee); return; }
+  }
+  mediaRecorder.ondataavailable = (e)=>{ if (e.data && e.data.size) recordedChunks.push(e.data); };
+  mediaRecorder.onstop = ()=>{
+    const blob = new Blob(recordedChunks, { type: 'video/webm' });
+    const url = URL.createObjectURL(blob);
+    addToGallery(url, 'video');
+    setStatus('Recording saved');
+    // allow download quickly by opening in new tab on thumbnail click
+  };
+  mediaRecorder.start();
+  setStatus('Recording...');
+  recStartBtn.disabled = true; recStopBtn.disabled = false;
+}
+
+function stopRecording(){
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+  recStartBtn.disabled = false; recStopBtn.disabled = true;
+}
+
+// Motion detection (basic frame difference)
+function enableMotionDetection(){
+  if (!stream) { setStatus('Open camera first'); return; }
+  if (motionEnabled) return;
+  motionEnabled = true; toggleMotionBtn.textContent = '⚡ Motion On';
+  document.getElementById('enableMotionBtn').disabled = true;
+  document.getElementById('disableMotionBtn').disabled = false;
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  motionInterval = setInterval(()=>{
+    if (!video.videoWidth) return;
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    ctx.drawImage(video, 0, 0);
+    const frame = ctx.getImageData(0,0,canvas.width,canvas.height);
+    if (lastFrameData){
+      // compare difference
+      let diff = 0;
+      // sample pixels to speed up: step through every 8th pixel
+      for (let i=0; i<frame.data.length; i+=32){ // 32 ~= every 8th pixel across RGBA
+        diff += Math.abs(frame.data[i] - lastFrameData[i]);
+      }
+      const normalized = diff / 1000; // arbitrary scaling
+      if (normalized > 15){ // threshold tuned empirically; you can change
+        setStatus('Motion detected!');
+        // optionally take photo automatically:
+        // takePhoto();
+      } else {
+        setStatus('Motion detection enabled — monitoring');
+      }
+    }
+    lastFrameData = frame.data.slice(0);
+  }, 400); // check ~2.5 times/sec
+}
+
+function disableMotionDetection(){
+  motionEnabled = false;
+  toggleMotionBtn.textContent = '⚡ Motion Off';
+  document.getElementById('enableMotionBtn').disabled = false;
+  document.getElementById('disableMotionBtn').disabled = true;
+  if (motionInterval) clearInterval(motionInterval);
+  motionInterval = null; lastFrameData = null;
+  setStatus('Motion detection disabled');
+}
+
+// --- Voice commands (basic) ---
+const activateVoice = document.getElementById('activateVoice');
+let recognition = null;
+if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  recognition = new SR();
+  recognition.lang = 'en-US';
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+  recognition.onresult = (e)=>{
+    const txt = e.results[0][0].transcript.trim().toLowerCase();
+    handleVoiceCommand(txt);
+  };
+  recognition.onerror = (e)=>{ console.log('Voice error', e); setStatus('Voice error'); };
+  recognition.onend = ()=>{ activateVoice.textContent = '🎤 Activate Voice'; setStatus('Voice idle'); };
+}
+
+activateVoice.addEventListener('click', ()=>{
+  if (!recognition){ alert('SpeechRecognition not supported in this browser. Use Chrome on Android/Desktop.'); return; }
+  try { recognition.start(); activateVoice.textContent = '🎤 Listening...'; setStatus('Voice listening'); }
+  catch(e){ console.error(e); }
+});
+
+function handleVoiceCommand(txt){
+  setStatus('Heard: ' + txt);
+  // match commands
+  if (txt.includes('open camera') || txt.includes('camera open')) openCamera();
+  else if (txt.includes('click photo') || txt.includes('take photo') || txt.includes('click a photo') || txt.includes('photo')) takePhoto();
+  else if (txt.includes('record video') || txt.includes('start recording') || txt.includes('start record')) startRecording();
+  else if (txt.includes('stop recording') || txt.includes('stop record') || txt.includes('stop recording video')) stopRecording();
+  else if (txt.includes('show gallery') || txt.includes('open gallery')) {
+    camPanel.style.display = 'flex'; renderGallery();
+    setStatus('Gallery shown');
+  } else if (txt.includes('clear gallery') || txt.includes('delete gallery')) { clearGallery(); }
+  else if (txt.includes('enable motion') || txt.includes('motion on') || txt.includes('start motion')) enableMotionDetection();
+  else if (txt.includes('disable motion') || txt.includes('motion off') || txt.includes('stop motion')) disableMotionDetection();
+  else setStatus('Command not recognized: ' + txt);
+}
+
+// --- UI wiring ---
+openCamBtn.addEventListener('click', openCamera);
+closeCam.addEventListener('click', closeCamera);
+takePhotoBtn.addEventListener('click', takePhoto);
+recStartBtn.addEventListener('click', startRecording);
+recStopBtn.addEventListener('click', stopRecording);
+document.getElementById('showGalleryBtn').addEventListener('click', ()=>{ camPanel.style.display='flex'; renderGallery(); });
+document.getElementById('clearGalleryBtn').addEventListener('click', ()=>{ clearGallery(); });
+document.getElementById('photoBtn').addEventListener('click', ()=>{ openCamera().then(()=>takePhoto()); });
+
+// Buttons in camera panel
+document.getElementById('recStart').addEventListener('click', ()=>{
+  startRecording();
+  recStartBtn.disabled = true;
+  recStopBtn.disabled = false;
+  document.getElementById('recStart').disabled = true;
+  document.getElementById('recStop').disabled = false;
+});
+document.getElementById('recStop').addEventListener('click', ()=>{
+  stopRecording();
+  recStartBtn.disabled = false;
+  recStopBtn.disabled = true;
+  document.getElementById('recStart').disabled = false;
+  document.getElementById('recStop').disabled = true;
+});
+document.getElementById('takePhoto').addEventListener('click', takePhoto);
+
+document.getElementById('enableMotionBtn').addEventListener('click', enableMotionDetection);
+document.getElementById('disableMotionBtn').addEventListener('click', disableMotionDetection);
+
+toggleMotionBtn.addEventListener('click', ()=>{
+  if (motionEnabled) disableMotionDetection();
+  else enableMotionDetection();
+});
+
+// Cleanup when leaving the page
+window.addEventListener('beforeunload', ()=>{
+  if (stream) stream.getTracks().forEach(t => t.stop());
+});
+
+// small UX: if user taps the big "Open Camera" via voice / button, show panel
+function ensurePanelOpen(){ if (!camPanel.style.display || camPanel.style.display==='none') camPanel.style.display='flex'; }
+
+// When a video is added to gallery as object URL, we provide download on click (open)
+galleryEl.addEventListener('click', (e)=>{
+  // clicks on thumbnail already open direct link (we set onclick on element)
+});
+
+// Make buttons accessible if called externally
+window.openCamera = openCamera;
+window.takePhoto = takePhoto;
+window.startRecording = startRecording;
+window.stopRecording = stopRecording;
+window.showGallery = ()=>{ camPanel.style.display='flex'; renderGallery(); };
+window.clearGallery = clearGallery;
+window.enableMotionDetection = enableMotionDetection;
+window.disableMotionDetection = disableMotionDetection;
+
+</script>
+</body>
+</html>
